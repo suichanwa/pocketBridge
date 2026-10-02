@@ -13,3 +13,4 @@ sessions/*
 !sessions/.gitkeep
 .tunnel-url
 
+.aider*

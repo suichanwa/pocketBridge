@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import dotenv from 'dotenv';
 dotenv.config();
 import { GoogleGenAI } from '@google/genai';
@@ -45,7 +46,6 @@ async function testLiveGemini() {
   }
 }
 
-import assert from 'node:assert/strict';
 testLiveGemini().catch((err) => {
   console.error('[FAIL]', err);
   process.exit(1);
