@@ -172,6 +172,10 @@ case "${1:-start}" in
     echo "Launching Stats hardware monitor in background..."
     open -g -a "Stats" 2>/dev/null || open -a "Stats"
     ;;
+  server|server-mode)
+    shift
+    "$DIR/scripts/server-mode.sh" "$@"
+    ;;
   help|-h|--help)
     echo "PocketBridge CLI Manager"
     echo ""
@@ -183,6 +187,7 @@ case "${1:-start}" in
     echo "  stop        Stop the background service"
     echo "  restart     Restart the background service"
     echo "  status      Check current service status & system telemetry"
+    echo "  server      Manage 24/7 server mode (pb server [on|off|status])"
     echo "  logs        Follow live service log output"
     echo "  tunnel      Follow Cloudflare tunnel log output"
     echo "  open        Open the web interface in your default browser"
