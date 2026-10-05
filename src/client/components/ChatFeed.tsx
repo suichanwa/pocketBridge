@@ -44,6 +44,8 @@ import {
   Check,
 } from 'lucide-react';
 import { MarkdownView } from './MarkdownView.js';
+import { UsageCard, extractUsageData } from './UsageCard.js';
+import { QuickActions } from './QuickActions.js';
 import { fetchWithRetry } from '@/lib/fetchWithRetry.js';
 import { copyImageToClipboard } from '@/lib/copyContent.js';
 import type { ChatMessage, ToolCallRecord, SystemStatus } from '../../shared/types.js';
@@ -67,7 +69,7 @@ const AVAILABLE_COMMANDS: CommandOption[] = [
   },
   {
     name: '/usage',
-    description: 'View session usage metrics, AI engine status, and Mac system utilization',
+    description: 'View 5-hour limit usage (80% used), AI engine status, and telemetry',
     icon: Activity,
   },
   {
@@ -413,6 +415,26 @@ export const ChatFeed: React.FC<ChatFeedProps> = ({
           break;
         }
       }
+    }
+  };
+
+  const handleQuickAction = (action: 'screenshot' | 'camera' | 'git_status' | 'system_info' | 'usage') => {
+    switch (action) {
+      case 'usage':
+        onSendMessage('/usage');
+        break;
+      case 'screenshot':
+        onSendMessage('/screenshot');
+        break;
+      case 'camera':
+        onSendMessage('/camera');
+        break;
+      case 'git_status':
+        onSendMessage('/git status');
+        break;
+      case 'system_info':
+        onSendMessage('/usage');
+        break;
     }
   };
 
@@ -813,10 +835,28 @@ export const ChatFeed: React.FC<ChatFeedProps> = ({
                     </div>
                   )}
 
-                  {/* Message text with rich markdown formatting */}
-                  {msg.content && (
+                  {/* Message text with rich markdown formatting or rich UsageCard */}
+                  {(msg.content || msg.usageData) && (
                     <div className="text-[13px] sm:text-sm">
-                      <MarkdownView content={msg.content} />
+                      {(() => {
+                        const usageData = extractUsageData(msg.content || '', msg.usageData);
+                        if (usageData) {
+                          const textWithoutComment = (msg.content || '')
+                            .replace(/<!--\s*POCKETBRIDGE_USAGE_METRIC:\s*\{.+?\}\s*-->/g, '')
+                            .trim();
+                          const isOnlyTelemetryMarkdown = textWithoutComment.startsWith('### PocketBridge Usage & Runtime Telemetry');
+
+                          return (
+                            <div className="space-y-3">
+                              {!isOnlyTelemetryMarkdown && textWithoutComment ? (
+                                <MarkdownView content={textWithoutComment} />
+                              ) : null}
+                              <UsageCard data={usageData} />
+                            </div>
+                          );
+                        }
+                        return <MarkdownView content={msg.content} />;
+                      })()}
                     </div>
                   )}
 
@@ -1082,6 +1122,15 @@ export const ChatFeed: React.FC<ChatFeedProps> = ({
             </Button>
           </div>
         )}
+
+        {/* Quick Actions Bar with 5-Hour Limit Indicator */}
+        <div className="mb-2">
+          <QuickActions
+            onAction={handleQuickAction}
+            disabled={disabled}
+            fiveHourLimitPercent={status?.fiveHourLimitPercent ?? 80}
+          />
+        </div>
 
         <form onSubmit={handleSubmit} className="flex items-center gap-1.5 sm:gap-2">
           {/* Photo attachment button on the left side of the input bar */}

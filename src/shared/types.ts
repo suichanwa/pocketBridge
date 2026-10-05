@@ -9,6 +9,43 @@ export interface ToolCallRecord {
   completedAt?: number;
 }
 
+export interface UsageTelemetryData {
+  fiveHourLimit: {
+    usedPercent: number;
+    maxCapacity: number;
+    usedRequests: number;
+    totalLimit: number;
+    windowHours: number;
+    resetsInMinutes: number;
+    status: 'optimal' | 'moderate' | 'warning' | 'critical';
+  };
+  aiEngine: {
+    tier: 'flash' | 'pro';
+    modelName: string;
+    isLocalCli: boolean;
+    quotaStatus: string;
+  };
+  session: {
+    uptimeStr: string;
+    uptimeSec: number;
+    totalRequests: number;
+  };
+  breakdown: {
+    agyTasks: number;
+    geminiCalls: number;
+    screenshots: number;
+    shellCommands: number;
+    telegramMessages: number;
+  };
+  system: {
+    ramUsedPercent: number;
+    ramFreeGb: string;
+    ramTotalGb: string;
+    nodeRssMb: string;
+    nodeHeapMb: string;
+  };
+}
+
 export interface ChatMessage {
   id: string;
   role: 'user' | 'assistant' | 'system';
@@ -18,6 +55,7 @@ export interface ChatMessage {
   toolCalls?: ToolCallRecord[];
   screenshotUrl?: string;
   mediaUrls?: string[];
+  usageData?: UsageTelemetryData;
 }
 
 export interface TerminalLog {
@@ -54,6 +92,7 @@ export interface SystemStatus {
   activeModel?: string;
   telegramNotifyOnComplete?: boolean;
   tunnelUrl?: string;
+  fiveHourLimitPercent?: number;
 }
 
 export interface ConfigSettings {
@@ -106,7 +145,7 @@ export interface ChatSession extends ChatSessionMeta {
 export type ClientMessage =
   | { type: 'chat_send'; text: string; images?: string[]; pin?: string }
   | { type: 'chat_clear'; pin?: string }
-  | { type: 'run_quick_action'; action: 'screenshot' | 'camera' | 'git_status' | 'system_info' | 'kill_apps'; pin?: string }
+  | { type: 'run_quick_action'; action: 'screenshot' | 'camera' | 'git_status' | 'system_info' | 'kill_apps' | 'usage'; pin?: string }
   | { type: 'save_settings'; settings: ConfigSettings; pin?: string }
   | { type: 'verify_pin'; pin: string }
   | { type: 'get_status' }

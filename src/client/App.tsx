@@ -273,6 +273,7 @@ export function App() {
         status={status}
         isConnected={isConnected}
         onOpenSettings={() => setSettingsOpen(true)}
+        onOpenUsage={() => sendMessage('/usage')}
         onOpenFiles={() => setFilesOpen((prev) => !prev)}
         isFilesOpen={filesOpen}
         onClearChat={clearChat}

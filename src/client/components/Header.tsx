@@ -15,6 +15,7 @@ import {
   Terminal,
   PanelLeft,
   HardDrive,
+  Activity,
 } from 'lucide-react';
 import type { SystemStatus } from '../../shared/types.js';
 
@@ -22,6 +23,7 @@ interface HeaderProps {
   status: SystemStatus | null;
   isConnected: boolean;
   onOpenSettings: () => void;
+  onOpenUsage?: () => void;
   onOpenFiles?: () => void;
   isFilesOpen?: boolean;
   onClearChat?: () => void;
@@ -39,6 +41,7 @@ export const Header: React.FC<HeaderProps> = ({
   status,
   isConnected,
   onOpenSettings,
+  onOpenUsage,
   onOpenFiles,
   isFilesOpen,
   onClearChat,
@@ -115,6 +118,30 @@ export const Header: React.FC<HeaderProps> = ({
               <Cpu className="w-3.5 h-3.5 text-primary" />
               <span>RAM: <strong className="text-foreground">{status.memory.usedPercent}%</strong></span>
             </div>
+          )}
+
+          {status?.fiveHourLimitPercent !== undefined && (
+            <button
+              type="button"
+              onClick={onOpenUsage}
+              className={`flex items-center gap-1.5 border rounded-lg px-2 sm:px-2.5 py-1 text-xs transition-colors cursor-pointer ${
+                status.fiveHourLimitPercent >= 90
+                  ? 'bg-rose-500/15 border-rose-500/35 text-rose-300 hover:bg-rose-500/25'
+                  : status.fiveHourLimitPercent >= 75
+                  ? 'bg-amber-500/15 border-amber-500/35 text-amber-300 hover:bg-amber-500/25'
+                  : 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300 hover:bg-emerald-500/25'
+              }`}
+              title="5-Hour Limit Usage (Click to view telemetry)"
+            >
+              <Activity className={`w-3.5 h-3.5 ${
+                status.fiveHourLimitPercent >= 90
+                  ? 'text-rose-400'
+                  : status.fiveHourLimitPercent >= 75
+                  ? 'text-amber-400'
+                  : 'text-emerald-400'
+              }`} />
+              <span>5h: <strong className="font-semibold">{status.fiveHourLimitPercent}%</strong></span>
+            </button>
           )}
 
           {/* Panel Visibility Toggles (Desktop/Wide) */}
