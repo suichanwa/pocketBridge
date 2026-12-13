@@ -1,7 +1,11 @@
+import { DEFAULT_AGY_MODEL } from '../../shared/models.js';
+
 export interface CompactorOptions {
   workspaceDir?: string;
   systemInstruction?: string;
   maxWorkingTurns?: number;
+  maxTotalChars?: number;
+  maxToolOutputChars?: number;
 }
 
 export interface ContentPart {
@@ -178,7 +182,7 @@ function squashGenericResult(toolName: string, args: any, result: any): string {
 
   if (toolName === 'run_agy_task') {
     const exit = result?.exitCode ?? (result?.status === 'success' ? 0 : 1);
-    const model = result?.model || args?.model || 'gemini-3.8-flash-high';
+    const model = result?.model || args?.model || DEFAULT_AGY_MODEL;
     const output = String(result?.output || result?.result || '');
     const clean = output.replace(/\n+/g, ' ').trim();
     const shortOut = clean.length > 180 ? `${clean.slice(0, 180)}...` : clean;
@@ -205,6 +209,70 @@ function squashGenericResult(toolName: string, args: any, result: any): string {
 
   const str = typeof result === 'string' ? result : JSON.stringify(result);
   return str.length > 200 ? `${str.slice(0, 200)}...` : str;
+}
+
+/**
+ * Compacts a live Tier 3 tool result before feeding it into Gemini functionResponse.
+ * Preserves full semantic value while preventing huge shell/search/AGY outputs
+ * from burning tens of thousands of tokens on subsequent iterations.
+ */
+export function compactToolResultForModel(toolName: string, result: any, maxChars = 4000): any {
+  if (result === null || result === undefined) return result;
+
+  if (typeof result === 'string') {
+    if (result.length <= maxChars) return result;
+    const headLen = Math.floor(maxChars * 0.6);
+    const tailLen = Math.floor(maxChars * 0.35);
+    return `${result.slice(0, headLen)}\n...[truncated ${result.length - headLen - tailLen} chars]...\n${result.slice(-tailLen)}`;
+  }
+
+  if (typeof result !== 'object') return result;
+
+  if (toolName === 'execute_command' || toolName === 'run_agy_task') {
+    const out = typeof result.output === 'string' ? result.output : '';
+    const trimmedOut = out.length > maxChars ? compactToolResultForModel('text', out, maxChars) : out;
+    return {
+      ...result,
+      output: trimmedOut,
+    };
+  }
+
+  if (toolName === 'search_web' && Array.isArray(result.results)) {
+    return {
+      query: result.query,
+      results: result.results.slice(0, 4).map((r: any) => ({
+        title: String(r.title || '').slice(0, 120),
+        link: String(r.link || ''),
+        snippet: String(r.snippet || '').slice(0, 180),
+      })),
+    };
+  }
+
+  if (toolName === 'take_screenshot' || toolName === 'take_camera_photo') {
+    return {
+      status: result.status || 'success',
+      url: result.url || result.publicUrl,
+      timestamp: result.timestamp,
+    };
+  }
+
+  const serialized = JSON.stringify(result);
+  if (serialized.length <= maxChars) return result;
+  return {
+    truncated: true,
+    preview: serialized.slice(0, maxChars),
+  };
+}
+
+function estimateContentChars(item: Content): number {
+  let total = 0;
+  for (const p of item.parts) {
+    if (p.text) total += p.text.length;
+    else if (p.functionCall) total += JSON.stringify(p.functionCall).length;
+    else if (p.functionResponse) total += JSON.stringify(p.functionResponse).length;
+    else if (p.inlineData) total += 1024; // fixed nominal weight for active image
+  }
+  return total;
 }
 
 /**
@@ -381,7 +449,9 @@ export class ContextCompactor {
         return [];
       }
 
-      const maxWorkingTurns = options.maxWorkingTurns ?? 3;
+      const maxWorkingTurns = options.maxWorkingTurns ?? 2;
+      const maxTotalChars = options.maxTotalChars ?? 24_000;
+      const maxToolOutputChars = options.maxToolOutputChars ?? 4_000;
 
       // 2. Group into user-initiated interactions
       const interactions = groupIntoInteractions(contents);
@@ -463,6 +533,22 @@ export class ContextCompactor {
               if (p.inlineData && g < immediatePrecedingInteractionIndex) {
                 return { text: '[Attached image: inspected in earlier turn]' };
               }
+              // Cap oversized functionResponse payloads in working memory
+              if (p.functionResponse?.response) {
+                const respObj = p.functionResponse.response;
+                const payload = respObj.output !== undefined ? respObj.output : respObj;
+                const compacted = compactToolResultForModel(
+                  p.functionResponse.name,
+                  payload,
+                  maxToolOutputChars
+                );
+                return {
+                  functionResponse: {
+                    name: p.functionResponse.name,
+                    response: respObj.output !== undefined ? { output: compacted } : compacted,
+                  },
+                };
+              }
               return { ...p };
             });
             projected.push({
@@ -474,6 +560,30 @@ export class ContextCompactor {
           // Tier 2 (Compacted Semantic History): Roll up interaction into plain conversational text
           const compactedTurns = compactTier2Interaction(interaction);
           projected.push(...compactedTurns);
+        }
+      }
+
+      // 3.5. Token/Char Budget Enforcement: if over maxTotalChars, drop oldest Tier 2 turns
+      // while preserving Tier 1 anchor (first 1-2 items) and Tier 3 working memory (tail).
+      let totalChars = projected.reduce((sum, item) => sum + estimateContentChars(item), 0);
+      if (totalChars > maxTotalChars && projected.length > 4) {
+        const anchorCount = Math.min(2, projected.length);
+        const keepTailCount = Math.min(maxWorkingTurns * 2, projected.length - anchorCount);
+        const tier2End = projected.length - keepTailCount;
+        let dropped = 0;
+
+        while (totalChars > maxTotalChars && anchorCount + dropped < tier2End) {
+          const removeIdx = anchorCount;
+          const removed = projected.splice(removeIdx, 1)[0];
+          totalChars -= estimateContentChars(removed);
+          dropped++;
+        }
+
+        if (dropped > 0) {
+          projected.splice(anchorCount, 0, {
+            role: 'user',
+            parts: [{ text: `[${dropped} earlier compacted turns omitted for token budget]` }],
+          });
         }
       }
 

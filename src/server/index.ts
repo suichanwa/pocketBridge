@@ -44,6 +44,7 @@ import {
   copyFileToMacClipboard,
 } from './files.js';
 import { startTunnel, getTunnelUrl } from './tunnel.js';
+import { DEFAULT_AGY_MODEL, TRANSCRIBE_MODELS, normalizeAgyModel } from '../shared/models.js';
 
 // Load .env
 dotenv.config();
@@ -157,8 +158,11 @@ async function getLiveSystemStatus(): Promise<SystemStatus> {
   const tailscaleIp = getTailscaleIp();
   const rawHostname = os.hostname();
   const cleanHostname = rawHostname.replace(/\.local$/, '');
-  const memory = await getMacMemoryStats();
-  const battery = await getMacBattery();
+  const [memory, battery] = await Promise.all([
+    getMacMemoryStats(),
+    getMacBattery(),
+    agent.refreshAgyQuota().catch(() => null),
+  ]);
 
   const cpus = os.cpus();
   const cpuModel = cpus.length > 0 ? cpus[0].model : 'Apple Silicon / Intel';
@@ -441,18 +445,39 @@ async function startServer() {
 
       const { GoogleGenAI } = await import('@google/genai');
       const ai = new GoogleGenAI({ apiKey });
-      const response = await ai.models.generateContent({
-        model: 'gemini-flash-latest',
-        contents: [
-          {
-            inlineData: {
-              mimeType,
-              data: base64Audio,
+      let response: any = null;
+      let lastErr: any = null;
+
+      for (const m of TRANSCRIBE_MODELS) {
+        try {
+          response = await ai.models.generateContent({
+            model: m,
+            contents: [
+              {
+                inlineData: {
+                  mimeType,
+                  data: base64Audio,
+                },
+              },
+              'Transcribe verbatim in original language. Output text only.',
+            ],
+            config: {
+              thinkingConfig: { thinkingBudget: 0 },
             },
-          },
-          'Transcribe the spoken audio verbatim in its original spoken language. Return ONLY the transcribed text, with no extra commentary, notes, or punctuation wrappers.',
-        ],
-      });
+          });
+          break;
+        } catch (err: any) {
+          lastErr = err;
+          if (err?.status === 429 || err?.status === 404 || err?.status === 503 || err?.status === 400) {
+            continue;
+          }
+          throw err;
+        }
+      }
+
+      if (!response) {
+        throw lastErr || new Error('All transcription models failed');
+      }
 
       const text = response.text?.trim() || '';
       return { success: true, text };
@@ -829,7 +854,7 @@ PORT=${PORT}
 HOST=${HOST}
 GEMINI_API_KEY=${process.env.GEMINI_API_KEY || ''}
 MODEL_TIER=${process.env.MODEL_TIER || 'pro'}
-ACTIVE_MODEL=${process.env.ACTIVE_MODEL || 'gemini-3.8-flash-high'}
+ACTIVE_MODEL=${normalizeAgyModel(process.env.ACTIVE_MODEL || DEFAULT_AGY_MODEL)}
 ACCESS_PIN=${process.env.ACCESS_PIN || ''}
 TELEGRAM_API_ID=${process.env.TELEGRAM_API_ID || ''}
 TELEGRAM_API_HASH=${process.env.TELEGRAM_API_HASH || ''}

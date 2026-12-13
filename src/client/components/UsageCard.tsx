@@ -39,7 +39,7 @@ export function extractUsageData(
 }
 
 export const UsageCard: React.FC<UsageCardProps> = ({ data }) => {
-  const { fiveHourLimit, aiEngine, session, breakdown, system } = data;
+  const { fiveHourLimit, weeklyLimit, aiEngine, session, breakdown, system } = data;
   const percent = Math.min(100, Math.max(0, fiveHourLimit.usedPercent));
   const remainingPercent = Math.max(0, 100 - percent);
 
@@ -56,7 +56,7 @@ export const UsageCard: React.FC<UsageCardProps> = ({ data }) => {
   let iconBoxColor = 'bg-emerald-500/10 border-emerald-500/25 text-emerald-400';
 
   if (isCritical) {
-    statusBadgeColor = 'bg-rose-500/20 text-rose-400 border-rose-500/40 animate-pulse';
+    statusBadgeColor = 'bg-rose-500/20 text-rose-400 border-rose-500/40';
     statusText = 'CRITICAL LIMIT';
     barGradient = 'from-amber-500 via-rose-500 to-red-600';
     cardGlow = 'border-rose-500/40 shadow-rose-950/30';
@@ -83,7 +83,7 @@ export const UsageCard: React.FC<UsageCardProps> = ({ data }) => {
   const resetStr = `${hoursReset > 0 ? `${hoursReset}h ` : ''}${minsReset}m`;
 
   return (
-    <div className={`rounded-2xl border ${cardGlow} bg-card/95 backdrop-blur-md p-4 sm:p-5 shadow-lg space-y-4 my-2 text-foreground`}>
+    <div className={`rounded-2xl border ${cardGlow} bg-card p-4 sm:p-5 shadow-lg space-y-4 my-2 text-foreground`}>
       {/* Top Banner: 5-Hour Limit Hero */}
       <div className="rounded-xl border border-border/70 bg-gradient-to-br from-secondary/80 via-card to-background p-3.5 sm:p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -138,9 +138,39 @@ export const UsageCard: React.FC<UsageCardProps> = ({ data }) => {
             Headroom: <strong className="text-emerald-400">{remainingPercent}% capacity remaining</strong>
           </span>
           <span className="font-mono text-[11px]">
-            {fiveHourLimit.usedRequests} / {fiveHourLimit.totalLimit} estimated limit calls
+            {fiveHourLimit.source === 'agy-live'
+              ? `Live AGY quota${fiveHourLimit.resetAt ? ` · resets ${fiveHourLimit.resetAt}` : ''}`
+              : `${fiveHourLimit.usedRequests} / ${fiveHourLimit.totalLimit} session calls`}
           </span>
         </div>
+
+        {/* Weekly Limit Bar (when live AGY quota available) */}
+        {weeklyLimit && (
+          <div className="space-y-1.5 pt-2 border-t border-border/40">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-semibold text-muted-foreground uppercase tracking-wider text-[10px]">
+                Weekly Limit
+              </span>
+              <span className="font-mono text-[11px] text-foreground">
+                <strong>{weeklyLimit.usedPercent}%</strong> used ·{' '}
+                <span className="text-emerald-400">{weeklyLimit.remainingPercent}% remaining</span>
+                {weeklyLimit.resetAt ? ` · resets ${weeklyLimit.resetAt}` : ''}
+              </span>
+            </div>
+            <div className="w-full h-2 bg-black/50 rounded-full border border-border/70 overflow-hidden">
+              <div
+                className={`h-full rounded-full transition-all duration-500 ${
+                  weeklyLimit.usedPercent >= 90
+                    ? 'bg-rose-500'
+                    : weeklyLimit.usedPercent >= 75
+                    ? 'bg-amber-400'
+                    : 'bg-emerald-400'
+                }`}
+                style={{ width: `${Math.min(100, Math.max(0, weeklyLimit.usedPercent))}%` }}
+              />
+            </div>
+          </div>
+        )}
       </div>
 
       {/* AI Engine & Session Telemetry */}

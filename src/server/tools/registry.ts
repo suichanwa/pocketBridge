@@ -50,12 +50,54 @@ export class ToolRegistry {
     return Array.from(this.tools.values());
   }
 
-  public getDeclarations(): FunctionDeclaration[] {
-    return Array.from(this.tools.values()).map((tool) => ({
+  public getDeclarations(filterNames?: Set<string>): FunctionDeclaration[] {
+    const tools = Array.from(this.tools.values());
+    const selected = filterNames ? tools.filter((t) => filterNames.has(t.name)) : tools;
+    return selected.map((tool) => ({
       name: tool.name,
       description: tool.description,
       parameters: tool.parameters,
     }));
+  }
+
+  /**
+   * Returns a minimal, intent-relevant subset of tool declarations to minimize
+   * per-turn prompt tokens on Gemini API calls. Always includes core tools
+   * (execute_command, search_web, run_agy_task) and selectively enables GUI,
+   * camera, Telegram, or speech tools when the prompt or context implies them.
+   */
+  public getDeclarationsForPrompt(promptText: string, hasImages = false): FunctionDeclaration[] {
+    const text = (promptText || '').toLowerCase();
+    const selected = new Set<string>(['execute_command', 'search_web', 'run_agy_task']);
+
+    const needsGui =
+      hasImages ||
+      /\b(screen|screenshot|shot|desktop|display|window|click|mouse|cursor|drag|type|press|key|hotkey|shortcut|open|launch|switch|app|safari|chrome|notes|spotify|finder|ui|button|menu|show me|look at)\b/i.test(
+        text
+      );
+
+    if (needsGui) {
+      selected.add('take_screenshot');
+      for (const tool of this.tools.values()) {
+        if (tool.category === 'gui') {
+          selected.add(tool.name);
+        }
+      }
+    }
+
+    if (/\b(camera|webcam|photo|foto|pic|picture|selfie|facetime|front of)\b/i.test(text)) {
+      selected.add('take_camera_photo');
+    }
+
+    if (/\b(telegram|tg|send|message|notify|voice\s*note|forward|@)\b/i.test(text)) {
+      selected.add('send_telegram_message');
+    }
+
+    if (/\b(say|speak|aloud|announce|speaker|voice|talk|read out)\b/i.test(text)) {
+      selected.add('speak_aloud');
+    }
+
+    return this.getDeclarations(selected);
   }
 
   public async execute(name: string, args: any, ctx: ToolContext): Promise<any> {

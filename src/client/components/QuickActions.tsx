@@ -18,7 +18,7 @@ export const QuickActions: React.FC<QuickActionsProps> = ({ onAction, disabled, 
   let strongColor = 'text-emerald-200';
 
   if (isCritical) {
-    btnClasses = 'border-rose-500/40 hover:border-rose-500/60 bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 animate-pulse';
+    btnClasses = 'border-rose-500/40 hover:border-rose-500/60 bg-rose-500/15 hover:bg-rose-500/25 text-rose-300';
     iconColor = 'text-rose-400';
     strongColor = 'text-rose-200';
   } else if (isWarning) {

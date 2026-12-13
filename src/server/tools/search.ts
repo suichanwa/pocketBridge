@@ -101,14 +101,14 @@ export interface SearchWebResult {
 
 export const searchWebTool: AgentTool<{ query: string }, SearchWebResult> = {
   name: 'search_web',
-  description: 'Searches Google / the web for information, documentation, error solutions, or current news.',
+  description: 'Search the web for docs, answers, or news.',
   category: 'network',
   parameters: {
     type: Type.OBJECT,
     properties: {
       query: {
         type: Type.STRING,
-        description: 'Search query string',
+        description: 'Search query',
       },
     },
     required: ['query'],

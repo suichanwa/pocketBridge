@@ -17,6 +17,14 @@ export interface UsageTelemetryData {
     totalLimit: number;
     windowHours: number;
     resetsInMinutes: number;
+    resetAt?: string;
+    source?: 'agy-live' | 'session-estimate';
+    status: 'optimal' | 'moderate' | 'warning' | 'critical';
+  };
+  weeklyLimit?: {
+    usedPercent: number;
+    remainingPercent: number;
+    resetAt?: string;
     status: 'optimal' | 'moderate' | 'warning' | 'critical';
   };
   aiEngine: {
@@ -36,6 +44,13 @@ export interface UsageTelemetryData {
     screenshots: number;
     shellCommands: number;
     telegramMessages: number;
+  };
+  tokens?: {
+    promptTokens: number;
+    outputTokens: number;
+    thoughtTokens: number;
+    cachedTokens: number;
+    totalTokens: number;
   };
   system: {
     ramUsedPercent: number;

@@ -36,13 +36,13 @@ export async function synthesizeVoiceNote(text: string, filename?: string): Prom
 
 export const speakAloudTool: AgentTool<{ text: string; voice?: string }, { success: boolean; text: string }> = {
   name: 'speak_aloud',
-  description: "Speaks text out loud through the Mac laptop built-in speakers using macOS speech synthesis.",
+  description: 'Speak text aloud on Mac speakers.',
   category: 'system',
   parameters: {
     type: Type.OBJECT,
     properties: {
-      text: { type: Type.STRING, description: 'The text message to speak out loud' },
-      voice: { type: Type.STRING, description: 'Optional voice name (e.g. "Samantha", "Daniel", "Fred", "Victoria")' },
+      text: { type: Type.STRING, description: 'Text to speak' },
+      voice: { type: Type.STRING, description: 'Optional macOS voice name' },
     },
     required: ['text'],
   },

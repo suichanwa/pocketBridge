@@ -51,7 +51,7 @@ export const Header: React.FC<HeaderProps> = ({
   onTogglePanel,
 }) => {
   return (
-    <header className="sticky top-0 z-30 w-full border-b border-border/80 bg-background/90 backdrop-blur-md px-3 sm:px-6 py-2.5 sm:py-3">
+    <header className="sticky top-0 z-30 w-full border-b border-border/80 bg-background px-3 sm:px-6 py-2.5 sm:py-3">
       <div className="flex items-center justify-between gap-2 max-w-[1920px] mx-auto">
         {/* Brand & Connection State */}
         <div className="flex items-center gap-2 sm:gap-2.5">
@@ -72,7 +72,7 @@ export const Header: React.FC<HeaderProps> = ({
             <Laptop className="w-4 h-4" />
             <span
               className={`absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-background ${
-                isConnected ? 'bg-emerald-500 animate-pulse' : 'bg-red-500'
+                isConnected ? 'bg-emerald-500' : 'bg-red-500'
               }`}
             />
           </div>

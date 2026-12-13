@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { ToolRegistry, createDefaultToolRegistry, type ToolContext } from '../src/server/tools/registry.js';
-import { ContextCompactor, type Content } from '../src/server/context/compactor.js';
+import { ContextCompactor, compactToolResultForModel, type Content } from '../src/server/context/compactor.js';
 import { PocketAgent } from '../src/server/agent.js';
+import { DEFAULT_AGY_MODEL, normalizeAgyModel } from '../src/shared/models.js';
 
 async function runTests() {
   console.log('[TEST] Starting ToolRegistry and ContextCompactor test suite...');
@@ -370,6 +371,43 @@ async function runTests() {
     /Immediate tool failure/,
     'Should propagate error'
   );
+
+  console.log('[TEST] 17. Testing intent-based tool filtering (token efficiency)...');
+  const shellOnlyTools = registry.getDeclarationsForPrompt('check git status');
+  assert.equal(shellOnlyTools.length, 3, `Expected 3 core tools for git prompt, got ${shellOnlyTools.length}`);
+  assert(!shellOnlyTools.some((t) => t.name === 'mouse_click'), 'GUI tools should be excluded for shell prompt');
+
+  const guiTools = registry.getDeclarationsForPrompt('open Safari and click the search bar');
+  assert(guiTools.some((t) => t.name === 'open_app'), 'open_app must be included for GUI prompt');
+  assert(guiTools.some((t) => t.name === 'mouse_click'), 'mouse_click must be included for GUI prompt');
+  assert(guiTools.some((t) => t.name === 'take_screenshot'), 'take_screenshot must be included for GUI prompt');
+
+  const tgTools = registry.getDeclarationsForPrompt('send a telegram message to @alice');
+  assert(tgTools.some((t) => t.name === 'send_telegram_message'), 'send_telegram_message must be included');
+
+  console.log('[TEST] 18. Testing compactToolResultForModel and maxTotalChars budget...');
+  const hugeShell = { command: 'cat big.log', output: 'A'.repeat(20_000), exitCode: 0 };
+  const compactedShell = compactToolResultForModel('execute_command', hugeShell, 1000);
+  assert(compactedShell.output.length < 1100, 'Oversized shell output must be truncated');
+  assert(compactedShell.output.includes('...[truncated'), 'Must preserve truncation marker');
+
+  const hugeHistory: Content[] = [
+    { role: 'user', parts: [{ text: 'Root goal: stay within token budget' }] },
+    { role: 'model', parts: [{ text: 'Acknowledged.' }] },
+  ];
+  for (let i = 0; i < 20; i++) {
+    hugeHistory.push({ role: 'user', parts: [{ text: `Turn ${i}: ${'x'.repeat(200)}` }] });
+    hugeHistory.push({ role: 'model', parts: [{ text: `Resp ${i}: ${'y'.repeat(200)}` }] });
+  }
+  const budgeted = ContextCompactor.project(hugeHistory, { maxWorkingTurns: 2, maxTotalChars: 2000 });
+  assert(budgeted[0].parts[0].text?.includes('Root goal: stay within token budget'), 'Tier 1 anchor must survive budget trim');
+  assert(budgeted.length < hugeHistory.length, 'Budget enforcement must trim oldest Tier 2 turns');
+
+  console.log('[TEST] 19. Testing Gemini 4 model normalization...');
+  assert.equal(normalizeAgyModel('gemini-3.8-flash-high'), DEFAULT_AGY_MODEL);
+  assert.equal(normalizeAgyModel('gemini-3.1-pro-high'), 'gemini-4-neon-high');
+  assert.equal(normalizeAgyModel('claude-sonnet-4-6'), 'claude-sonnet-5-5-medium');
+  assert.equal(normalizeAgyModel('gemini-4-neon-low'), 'gemini-4-neon-low');
 
   console.log('\n[PASS] All ToolRegistry and ContextCompactor unit tests passed successfully!\n');
 }

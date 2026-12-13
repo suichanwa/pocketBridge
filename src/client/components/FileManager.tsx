@@ -182,11 +182,11 @@ export const FileManager: React.FC<FileManagerProps> = ({ isOpen, onClose }) => 
       {/* Backdrop */}
       <div
         onClick={onClose}
-        className="fixed inset-0 z-40 bg-background/80 backdrop-blur-sm"
+        className="fixed inset-0 z-40 bg-black/70"
       />
 
       {/* Slide-over Drawer / Modal */}
-      <aside className="fixed inset-y-0 right-0 z-50 w-full sm:w-[460px] md:w-[520px] flex flex-col bg-card/95 backdrop-blur-md border-l border-border/80 text-foreground shadow-2xl">
+      <aside className="fixed inset-y-0 right-0 z-50 w-full sm:w-[460px] md:w-[520px] flex flex-col bg-card border-l border-border/80 text-foreground shadow-2xl">
         {/* Header */}
         <div className="flex items-center justify-between px-3 py-3 border-b border-border/60">
           <div className="flex items-center gap-2">

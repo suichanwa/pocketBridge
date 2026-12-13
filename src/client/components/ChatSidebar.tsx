@@ -99,11 +99,11 @@ export const ChatSidebar: React.FC<ChatSidebarProps> = ({
       {/* Mobile Backdrop */}
       <div
         onClick={onClose}
-        className="lg:hidden fixed inset-0 z-40 bg-background/80 backdrop-blur-sm"
+        className="lg:hidden fixed inset-0 z-40 bg-black/70"
       />
 
       {/* Sidebar Container */}
-      <aside className="fixed lg:static inset-y-0 left-0 z-50 w-72 sm:w-80 flex flex-col bg-card/95 backdrop-blur-md border-r border-border/80 text-foreground transition-all duration-200 shadow-xl lg:shadow-none shrink-0">
+      <aside className="fixed lg:static inset-y-0 left-0 z-50 w-72 sm:w-80 flex flex-col bg-card border-r border-border/80 text-foreground transition-transform duration-200 shadow-xl lg:shadow-none shrink-0">
         {/* Sidebar Header */}
         <div className="flex items-center justify-between px-3 py-3 border-b border-border/60">
           <div className="flex items-center gap-2">

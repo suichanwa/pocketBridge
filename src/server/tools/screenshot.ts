@@ -78,15 +78,14 @@ export async function takeMacScreenshot(options: {
 
 export const takeScreenshotTool: AgentTool<{ windowOnly?: boolean }, TakeScreenshotResult> = {
   name: 'take_screenshot',
-  description:
-    'Takes a real-time screenshot of the Mac screen/running apps and returns the image URL so the user can view it on their phone.',
+  description: 'Capture Mac screen or active window and return image URL.',
   category: 'gui',
   parameters: {
     type: Type.OBJECT,
     properties: {
       windowOnly: {
         type: Type.BOOLEAN,
-        description: 'If true, captures the active frontmost window instead of the entire screen.',
+        description: 'Capture active window only',
       },
     },
   },

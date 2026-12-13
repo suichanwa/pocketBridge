@@ -230,7 +230,7 @@ export const FileViewerModal: React.FC<FileViewerModalProps> = ({
   const isMarkdown = file.extension === 'md' || file.extension === 'markdown';
 
   return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center p-2 sm:p-4 bg-background/80 backdrop-blur-sm animate-in fade-in duration-150">
+    <div className="fixed inset-0 z-[70] flex items-center justify-center p-2 sm:p-4 bg-black/80 animate-in fade-in duration-150">
       {/* Modal Dialog Card */}
       <div className="relative w-full max-w-4xl max-h-[92vh] flex flex-col bg-card border border-border/80 rounded-xl shadow-2xl overflow-hidden text-foreground">
         {/* Header Bar */}

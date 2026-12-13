@@ -37,7 +37,7 @@ export const TerminalLog: React.FC<TerminalLogProps> = ({
   };
 
   return (
-    <Card className="flex flex-col h-full border-border/60 bg-card/60 backdrop-blur-sm overflow-hidden">
+    <Card className="flex flex-col h-full border-border/60 bg-card overflow-hidden">
       <CardHeader className="flex flex-row items-center justify-between py-2.5 px-4 border-b border-border/40">
         <div className="flex items-center gap-2">
           <Terminal className="w-4 h-4 text-emerald-400" />

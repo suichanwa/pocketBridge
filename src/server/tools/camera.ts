@@ -60,8 +60,7 @@ export async function takeCameraPhoto(options: { warmupSeconds?: number } = {}):
 
 export const takeCameraPhotoTool: AgentTool<{}, TakeCameraPhotoResult> = {
   name: 'take_camera_photo',
-  description:
-    "Snaps a real photo using the Mac's FaceTime HD / webcam camera so the user can see what is in front of the laptop.",
+  description: 'Capture photo from Mac FaceTime HD webcam.',
   category: 'system',
   parameters: {
     type: Type.OBJECT,

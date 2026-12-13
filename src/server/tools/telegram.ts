@@ -245,34 +245,31 @@ export const sendTelegramTool: AgentTool<
   }
 > = {
   name: 'send_telegram_message',
-  description:
-    'Sends a Telegram message (or real photo files) to a person, group, or to "me" (Saved Messages). When sending a screenshot or camera photo, provide the URL or path in mediaPath or mediaPaths to deliver it as an actual photo directly on Telegram!',
+  description: 'Send Telegram text, photo(s), or voice note to @user, phone, or "me".',
   category: 'network',
   parameters: {
     type: Type.OBJECT,
     properties: {
       recipient: {
         type: Type.STRING,
-        description: 'Username (@username), phone number, or "me" for your personal Saved Messages',
+        description: '@username, phone, or "me"',
       },
       message: {
         type: Type.STRING,
-        description: 'The message text or photo caption',
+        description: 'Text or caption',
       },
       mediaPath: {
         type: Type.STRING,
-        description:
-          'Optional path or URL of an image/photo to send as an actual photo file (e.g. "/captures/shot-xxx.png" or "/captures/camera-xxx.jpg")',
+        description: 'Single image path/URL',
       },
       mediaPaths: {
         type: Type.ARRAY,
         items: { type: Type.STRING },
-        description: 'Optional list of multiple image paths/URLs to send as actual photo files to Telegram',
+        description: 'Multiple image paths/URLs',
       },
       isVoiceNote: {
         type: Type.BOOLEAN,
-        description:
-          'Set true to synthesize and deliver this message as an authentic Telegram voice note audio recording instead of text',
+        description: 'Send as synthesized voice note',
       },
     },
     required: ['recipient', 'message'],

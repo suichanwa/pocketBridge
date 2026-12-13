@@ -230,7 +230,7 @@ export function App() {
   if (!isAuthenticated && status?.pinRequired) {
     return (
       <div className="flex flex-col items-center justify-center min-h-[100dvh] bg-background text-foreground p-4">
-        <div className="w-full max-w-sm p-6 rounded-2xl border border-border/80 bg-card/80 backdrop-blur-md shadow-xl text-center space-y-4">
+        <div className="w-full max-w-sm p-6 rounded-2xl border border-border/80 bg-card shadow-xl text-center space-y-4">
           <div className="w-12 h-12 rounded-full bg-amber-500/10 border border-amber-500/20 text-amber-500 flex items-center justify-center mx-auto">
             <ShieldAlert className="w-6 h-6" />
           </div>
@@ -420,8 +420,8 @@ export function App() {
         {isChatVisible && (
           <div
             style={{ width: hasBothColumns ? `${splitPercent}%` : '100%' }}
-            className={`flex flex-col h-full rounded-xl border border-border/80 bg-card/40 overflow-hidden shadow-sm ${
-              isDragging ? 'pointer-events-none select-none' : 'backdrop-blur-sm'
+            className={`flex flex-col h-full rounded-xl border border-border/80 bg-card/50 overflow-hidden shadow-sm [contain:layout_style_paint] ${
+              isDragging ? 'pointer-events-none select-none' : ''
             }`}
           >
             {/* Chat Panel Header */}

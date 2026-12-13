@@ -79,7 +79,7 @@ export const ScreenViewer: React.FC<ScreenViewerProps> = ({
 
   return (
     <div className="flex flex-col h-full space-y-3">
-      <Card className="flex flex-col flex-1 border-border/60 bg-card/60 backdrop-blur-sm overflow-hidden">
+      <Card className="flex flex-col flex-1 border-border/60 bg-card overflow-hidden">
         <CardHeader className="flex flex-row items-center justify-between py-2.5 px-4 border-b border-border/40">
           <div className="flex items-center gap-2">
             <Camera className="w-4 h-4 text-sky-400" />

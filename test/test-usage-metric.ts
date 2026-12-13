@@ -6,19 +6,19 @@ async function testUsageMetric() {
 
   const agent = new PocketAgent();
 
-  // 1. Test 5-hour limit baseline default (should be 80% as requested)
+  // 1. Test 5-hour limit baseline before live fetch (must start at 0%, NOT hardcoded 80%)
   const defaultUsage = agent.getFiveHourUsage();
-  console.log('1. Default 5-Hour Usage:', defaultUsage);
-  if (defaultUsage.usedPercent !== 80) {
-    throw new Error(`Expected default usedPercent to be 80, got ${defaultUsage.usedPercent}`);
+  console.log('1. Default 5-Hour Usage (no fake baseline):', defaultUsage);
+  if (defaultUsage.usedPercent !== 0) {
+    throw new Error(`Expected initial session usedPercent to be 0, got ${defaultUsage.usedPercent}`);
   }
   if (defaultUsage.windowHours !== 5) {
     throw new Error(`Expected windowHours to be 5, got ${defaultUsage.windowHours}`);
   }
-  if (defaultUsage.status !== 'warning') {
-    throw new Error(`Expected status to be 'warning' at 80%, got ${defaultUsage.status}`);
+  if (defaultUsage.status !== 'optimal') {
+    throw new Error(`Expected status to be 'optimal' at 0%, got ${defaultUsage.status}`);
   }
-  console.log('Pass: Default 5-hour limit is 80% (out of 100%).\n');
+  console.log('Pass: Initial 5-hour limit is 0% (no fake 80% floor).\n');
 
   // 2. Test overrides and statuses
   const criticalUsage = agent.getFiveHourUsage(95);
@@ -32,10 +32,11 @@ async function testUsageMetric() {
   }
   console.log('Pass: Dynamic limit thresholds work correctly.\n');
 
-  // 3. Test full telemetry object
+  // 3. Test full telemetry object (fetches live AGY quota)
   const telemetry = await agent.getTelemetryData();
   console.log('3. Full Telemetry Snapshot:', {
     fiveHourLimit: telemetry.fiveHourLimit,
+    weeklyLimit: telemetry.weeklyLimit,
     aiEngine: telemetry.aiEngine,
     session: telemetry.session,
     breakdown: telemetry.breakdown,
@@ -51,8 +52,8 @@ async function testUsageMetric() {
   const formatted = agent.formatUsageMarkdown(telemetry);
   console.log('4. Markdown Output:\n---\n' + formatted + '\n---');
 
-  if (!formatted.includes('80% 5-hour limit used out of 100%')) {
-    throw new Error('Markdown missing "80% 5-hour limit used out of 100%"');
+  if (!formatted.includes(`${telemetry.fiveHourLimit.usedPercent}% 5-hour limit used out of 100%`)) {
+    throw new Error('Markdown missing live 5-hour limit percentage');
   }
 
   // Strictly ZERO EMOJIS check
@@ -64,7 +65,7 @@ async function testUsageMetric() {
 
   // 5. Test JSON embedding extraction
   const extracted = extractUsageData(formatted);
-  if (!extracted || extracted.fiveHourLimit.usedPercent !== 80) {
+  if (!extracted || extracted.fiveHourLimit.usedPercent !== telemetry.fiveHourLimit.usedPercent) {
     throw new Error('Failed to extract embedded usage data from markdown');
   }
   console.log('Pass: Client extractor successfully parsed embedded telemetry.\n');
@@ -90,8 +91,8 @@ async function testUsageMetric() {
   if (!capturedMessage || !capturedMessage.usageData) {
     throw new Error('Expected /usage command to attach usageData');
   }
-  if (capturedMessage.usageData.fiveHourLimit.usedPercent !== 80) {
-    throw new Error(`Expected attached 5h limit to be 80%, got ${capturedMessage.usageData.fiveHourLimit.usedPercent}%`);
+  if (capturedMessage.usageData.fiveHourLimit.usedPercent !== telemetry.fiveHourLimit.usedPercent) {
+    throw new Error(`Expected attached 5h limit to match live quota (${telemetry.fiveHourLimit.usedPercent}%), got ${capturedMessage.usageData.fiveHourLimit.usedPercent}%`);
   }
 
   console.log('Pass: /usage command handler executed successfully with usageData attached.\n');

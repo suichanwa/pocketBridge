@@ -5,7 +5,7 @@ import { executeShellCommand } from './tools/shell.js';
 import { searchWeb } from './tools/search.js';
 import { sendTelegramMessage } from './tools/telegram.js';
 import { speakAloud } from './tools/speech.js';
-import { runAgyTask } from './tools/agy.js';
+import { runAgyTask, fetchAgyQuota, getCachedAgyQuota, type AgyQuotaBucket } from './tools/agy.js';
 import {
   mouseClick,
   mouseMove,
@@ -17,8 +17,15 @@ import {
   getDisplayDimensions,
 } from './tools/cursor.js';
 import { ToolRegistry, createDefaultToolRegistry, type ToolContext } from './tools/registry.js';
-import { ContextCompactor } from './context/compactor.js';
+import { ContextCompactor, compactToolResultForModel } from './context/compactor.js';
 import { getMacMemoryStats } from './tools/system.js';
+import {
+  DEFAULT_AGY_MODEL,
+  DEFAULT_FLASH_MODEL,
+  FLASH_FALLBACK_MODELS,
+  PRO_AGY_MODELS,
+  normalizeAgyModel,
+} from '../shared/models.js';
 import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs/promises';
@@ -49,11 +56,20 @@ export interface AgentCallbacks {
 export class PocketAgent {
   private apiKey: string;
   private modelTier: 'flash' | 'pro';
-  private customAgyModel: string = 'gemini-3.8-flash-high';
+  private customAgyModel: string = DEFAULT_AGY_MODEL;
+  private lastWorkingFlashModel: string = DEFAULT_FLASH_MODEL;
+  private modelCooldownUntil = new Map<string, number>();
   private cavemanMode: 'off' | 'lite' | 'full' | 'ultra' = 'off';
   private toolRegistry: ToolRegistry;
   private requestTimestamps: number[] = [];
   private fiveHourLimitOverride?: number;
+  private tokenUsage = {
+    promptTokens: 0,
+    outputTokens: 0,
+    thoughtTokens: 0,
+    cachedTokens: 0,
+    totalTokens: 0,
+  };
   private metrics: SessionMetrics = {
     startTime: Date.now(),
     totalRequests: 0,
@@ -67,7 +83,7 @@ export class PocketAgent {
   constructor(apiKey?: string, modelTier: 'flash' | 'pro' = 'pro', activeModel?: string, toolRegistry?: ToolRegistry) {
     this.apiKey = apiKey || process.env.GEMINI_API_KEY || '';
     this.modelTier = (process.env.MODEL_TIER as any) === 'flash' ? 'flash' : (modelTier || 'pro');
-    this.customAgyModel = activeModel || process.env.ACTIVE_MODEL || 'gemini-3.8-flash-high';
+    this.customAgyModel = normalizeAgyModel(activeModel || process.env.ACTIVE_MODEL || DEFAULT_AGY_MODEL);
     this.toolRegistry = toolRegistry || createDefaultToolRegistry();
   }
 
@@ -89,7 +105,7 @@ export class PocketAgent {
   }
 
   public setCustomAgyModel(model: string) {
-    this.customAgyModel = model;
+    this.customAgyModel = normalizeAgyModel(model);
   }
 
   public getCustomAgyModel(): string {
@@ -97,7 +113,11 @@ export class PocketAgent {
   }
 
   public getActiveModel(): string {
-    return this.modelTier === 'pro' ? this.customAgyModel : 'gemini-flash-latest';
+    return this.modelTier === 'pro' ? this.customAgyModel : this.lastWorkingFlashModel;
+  }
+
+  public getTokenUsage() {
+    return { ...this.tokenUsage };
   }
 
   public getMetrics(): SessionMetrics {
@@ -113,6 +133,25 @@ export class PocketAgent {
     this.requestTimestamps = this.requestTimestamps.filter((t) => Date.now() - t < windowMs);
   }
 
+  private getQuotaStatusLevel(usedPercent: number): 'optimal' | 'moderate' | 'warning' | 'critical' {
+    if (usedPercent >= 90) return 'critical';
+    if (usedPercent >= 75) return 'warning';
+    if (usedPercent >= 50) return 'moderate';
+    return 'optimal';
+  }
+
+  private getActiveAgyBucket(): AgyQuotaBucket | undefined {
+    const quota = getCachedAgyQuota();
+    if (!quota) return undefined;
+    const isClaude = this.modelTier === 'pro' && this.customAgyModel.toLowerCase().includes('claude');
+    return isClaude ? (quota.claude || quota.gemini) : (quota.gemini || quota.claude);
+  }
+
+  public async refreshAgyQuota(force = false) {
+    if (this.modelTier !== 'pro') return null;
+    return await fetchAgyQuota(force);
+  }
+
   public getFiveHourUsage(overridePercent?: number): UsageTelemetryData['fiveHourLimit'] {
     const now = Date.now();
     const windowMs = 5 * 60 * 60 * 1000;
@@ -121,49 +160,65 @@ export class PocketAgent {
     const maxCapacity = 100;
     const totalLimit = 50;
     const usedRequests = this.requestTimestamps.length;
+    const liveBucket = this.modelTier === 'pro' ? this.getActiveAgyBucket() : undefined;
 
     let usedPercent: number;
+    let source: 'agy-live' | 'session-estimate' = 'session-estimate';
+    let resetsInMinutes: number;
+    let resetAt: string | undefined;
+
     if (overridePercent !== undefined && !isNaN(overridePercent)) {
       usedPercent = Math.min(100, Math.max(0, overridePercent));
+      resetsInMinutes = 300;
     } else if (this.fiveHourLimitOverride !== undefined) {
       usedPercent = this.fiveHourLimitOverride;
+      resetsInMinutes = 300;
     } else if (process.env.FIVE_HOUR_LIMIT_PERCENT) {
       usedPercent = Math.min(100, Math.max(0, parseInt(process.env.FIVE_HOUR_LIMIT_PERCENT, 10)));
+      resetsInMinutes = 300;
+    } else if (liveBucket) {
+      usedPercent = liveBucket.fiveHourUsedPercent;
+      source = 'agy-live';
+      resetAt = liveBucket.fiveHourResetAt;
+      resetsInMinutes = liveBucket.fiveHourResetsInMinutes ?? 300;
     } else {
-      // Default to 80% baseline (user requested: 80% 5-hour limit used out of 100%)
-      // If requests exceed 80% capacity (40 requests), scale dynamically up to 100%
-      const dynamicPercent = Math.round((usedRequests / totalLimit) * 100);
-      usedPercent = dynamicPercent > 80 ? Math.min(100, dynamicPercent) : 80;
+      usedPercent = Math.min(100, Math.round((usedRequests / totalLimit) * 100));
+      const oldestTimestamp = this.requestTimestamps.length > 0 ? Math.min(...this.requestTimestamps) : now;
+      const msUntilReset = Math.max(60000, (oldestTimestamp + windowMs) - now);
+      resetsInMinutes = Math.min(300, Math.max(1, Math.round(msUntilReset / 60000)));
     }
 
-    const effectiveUsedRequests = Math.max(usedRequests, Math.round((usedPercent / 100) * totalLimit));
-    const oldestTimestamp = this.requestTimestamps.length > 0
-      ? Math.min(...this.requestTimestamps)
-      : (now - Math.round((usedPercent / 100) * windowMs));
-
-    const msUntilReset = Math.max(60000, (oldestTimestamp + windowMs) - now);
-    const resetsInMinutes = Math.min(300, Math.max(1, Math.round(msUntilReset / 60000)));
-
-    let status: 'optimal' | 'moderate' | 'warning' | 'critical' = 'optimal';
-    if (usedPercent >= 90) status = 'critical';
-    else if (usedPercent >= 75) status = 'warning';
-    else if (usedPercent >= 50) status = 'moderate';
+    const status = this.getQuotaStatusLevel(usedPercent);
 
     return {
       usedPercent,
       maxCapacity,
-      usedRequests: effectiveUsedRequests,
+      usedRequests,
       totalLimit,
       windowHours: 5,
       resetsInMinutes,
+      resetAt,
+      source,
       status,
     };
   }
 
   public async getTelemetryData(customPercent?: number): Promise<UsageTelemetryData> {
+    const [macMem] = await Promise.all([
+      getMacMemoryStats(),
+      customPercent === undefined ? this.refreshAgyQuota() : Promise.resolve(null),
+    ]);
     const memUsage = process.memoryUsage();
-    const macMem = await getMacMemoryStats();
     const fiveHourLimit = this.getFiveHourUsage(customPercent);
+    const liveBucket = this.modelTier === 'pro' ? this.getActiveAgyBucket() : undefined;
+    const weeklyLimit: UsageTelemetryData['weeklyLimit'] = liveBucket
+      ? {
+          usedPercent: liveBucket.weeklyUsedPercent,
+          remainingPercent: liveBucket.weeklyRemainingPercent,
+          resetAt: liveBucket.weeklyResetAt,
+          status: this.getQuotaStatusLevel(liveBucket.weeklyUsedPercent),
+        }
+      : undefined;
 
     const uptimeSec = Math.floor((Date.now() - this.metrics.startTime) / 1000);
     const hours = Math.floor(uptimeSec / 3600);
@@ -173,13 +228,14 @@ export class PocketAgent {
 
     const isPro = this.modelTier === 'pro';
     const quotaStatus = isPro
-      ? 'Local Antigravity CLI (Zero rate-limit bottlenecks)'
+      ? 'Local Antigravity CLI (Live Account Quota)'
       : this.hasKey()
       ? 'Subject to Gemini Cloud API Quota'
       : 'No API key configured in Settings';
 
     return {
       fiveHourLimit,
+      weeklyLimit,
       aiEngine: {
         tier: this.modelTier,
         modelName: this.getActiveModel(),
@@ -198,6 +254,7 @@ export class PocketAgent {
         shellCommands: this.metrics.shellCommands,
         telegramMessages: this.metrics.telegramMessages,
       },
+      tokens: { ...this.tokenUsage },
       system: {
         ramUsedPercent: macMem.usedPercent,
         ramFreeGb: macMem.freeGb,
@@ -235,10 +292,17 @@ export class PocketAgent {
       `### PocketBridge Usage & Runtime Telemetry`,
       ``,
       `**5-Hour Quota Window**:`,
-      `- **5-Hour Limit**: **${percent}% 5-hour limit used out of 100%**`,
+      `- **5-Hour Limit**: **${percent}% 5-hour limit used out of 100%** (${data.fiveHourLimit.source === 'agy-live' ? 'Live AGY Quota' : 'Session Estimate'})`,
       `- **Progress Meter**: \`${progressBar}\` **${percent}%** (${statusBadge})`,
-      `- **Headroom**: **${100 - percent}%** capacity remaining (${data.fiveHourLimit.usedRequests} of ${data.fiveHourLimit.totalLimit} estimated limit calls)`,
-      `- **Window Reset**: in ~**${resetTimeStr}** (rolling 5-hour window)`,
+      `- **Headroom**: **${100 - percent}%** capacity remaining`,
+      `- **Window Reset**: ${data.fiveHourLimit.resetAt ? `${data.fiveHourLimit.resetAt} (~**${resetTimeStr}**)` : `in ~**${resetTimeStr}** (rolling 5-hour window)`}`,
+      ...(data.weeklyLimit
+        ? [
+            ``,
+            `**Weekly Quota Window**:`,
+            `- **Weekly Limit**: **${data.weeklyLimit.usedPercent}%** used (**${data.weeklyLimit.remainingPercent}%** remaining)${data.weeklyLimit.resetAt ? ` — resets ${data.weeklyLimit.resetAt}` : ''}`,
+          ]
+        : []),
       ``,
       `**AI Engine Configuration**:`,
       `- **Active Engine**: ${engineName}`,
@@ -252,6 +316,14 @@ export class PocketAgent {
       `- Desktop Screenshots & Webcam Photos: **${data.breakdown.screenshots}**`,
       `- Gemini Cloud API Calls: **${data.breakdown.geminiCalls}**`,
       `- Telegram Messages Dispatched: **${data.breakdown.telegramMessages}**`,
+      ...(data.tokens
+        ? [
+            ``,
+            `**Gemini API Token Usage**:`,
+            `- Input: **${data.tokens.promptTokens.toLocaleString()}** | Output: **${data.tokens.outputTokens.toLocaleString()}** | Thoughts: **${data.tokens.thoughtTokens.toLocaleString()}** | Cached: **${data.tokens.cachedTokens.toLocaleString()}**`,
+            `- Total Tokens: **${data.tokens.totalTokens.toLocaleString()}**`,
+          ]
+        : []),
       ``,
       `**Mac & Process Telemetry**:`,
       `- **Mac System RAM**: **${data.system.ramUsedPercent}%** used (${data.system.ramFreeGb} GB free / ${data.system.ramTotalGb} GB total)`,
@@ -341,21 +413,21 @@ export class PocketAgent {
           : '**Flash** (Google Gemini API)';
         const activeModelName = isPro
           ? `\`${this.customAgyModel}\``
-          : '`gemini-flash-latest`';
+          : `\`${this.lastWorkingFlashModel}\``;
+
+        const proModelLines = PRO_AGY_MODELS.map((m) => `- \`/model ${m.id}\` — ${m.label} (${m.note})`);
 
         const infoMsg = [
           `### Active Model Configuration\n`,
           `- **Tier**: ${activeEngineDesc}`,
           `- **Underlying Model**: ${activeModelName}`,
           `- **Autonomous Permissions**: ${isPro ? 'Auto-approved (`--dangerously-skip-permissions`)' : 'Standard Tool Calling'}`,
-          `- **Context Mode**: ${isPro ? 'Multi-turn Session Continuity (`-c`)' : 'In-memory Conversation'}`,
-          `- **API Quota Restrictions**: ${isPro ? 'None (Runs on local Antigravity CLI, zero rate-limit errors)' : this.hasKey() ? 'Subject to Gemini API Key Quota' : 'No Gemini API Key configured in Settings'}`,
+          `- **Context Mode**: ${isPro ? 'Isolated AGY Conversation' : '3-Tier Compacted Context + Intent Tool Filtering'}`,
+          `- **API Quota Restrictions**: ${isPro ? 'None (Runs on local Antigravity CLI)' : this.hasKey() ? 'Subject to Gemini API Key Quota' : 'No Gemini API Key configured in Settings'}`,
           `\n**Switch Models:**`,
-          `- \`/model pro\` — Switch to Pro mode (Antigravity CLI: ${this.customAgyModel})`,
-          `- \`/model flash\` — Switch to Flash mode (Gemini API: gemini-flash-latest)`,
-          `- \`/model gemini-3.8-flash-high\` — Set Pro AGY model to Gemini 3.8 Flash High`,
-          `- \`/model claude-sonnet-4-6\` — Set Pro AGY model to Claude Sonnet 4.6`,
-          `- \`/model gemini-3.1-pro-high\` — Set Pro AGY model to Gemini 3.1 Pro High`,
+          `- \`/model pro\` — Pro mode (Antigravity CLI: ${this.customAgyModel})`,
+          `- \`/model flash\` — Flash mode (Gemini API: ${DEFAULT_FLASH_MODEL} with fallback)`,
+          ...proModelLines,
         ].join('\n');
 
         callbacks.onUpdateMessage(assistantMessageId, { status: 'done', content: infoMsg });
@@ -372,18 +444,18 @@ export class PocketAgent {
 
       if (lowerArg === 'flash') {
         this.modelTier = 'flash';
-        callbacks.onStatusChange?.('flash', 'gemini-flash-latest');
+        callbacks.onStatusChange?.('flash', this.lastWorkingFlashModel);
         const keyNote = this.hasKey()
           ? ''
           : `\n\n*Note: No Gemini API Key is configured. Enter your key in Settings to use Flash mode.*`;
-        const switchMsg = `**Model switched to Flash**\n\nUsing **Google Gemini API** (\`gemini-flash-latest\`) for fast, lightweight remote operations.${keyNote}`;
+        const switchMsg = `**Model switched to Flash**\n\nUsing **Google Gemini API** (\`${this.lastWorkingFlashModel}\`, auto-fallback enabled) for fast, token-efficient remote operations.${keyNote}`;
         callbacks.onUpdateMessage(assistantMessageId, { status: 'done', content: switchMsg });
         return switchMsg;
       }
 
-      // Setting a specific model name (e.g. /model gemini-3.8-flash-high, /model claude-sonnet-4-6, /model gemini-3.1-pro-high)
+      // Setting a specific model name (e.g. /model gemini-4-neon-medium, /model gemini-4-neon-high, /model claude-sonnet-5-5-medium)
       this.modelTier = 'pro';
-      this.customAgyModel = arg;
+      this.customAgyModel = normalizeAgyModel(arg);
       callbacks.onStatusChange?.('pro', this.customAgyModel);
       const customMsg = `**Model switched to Pro with custom engine**\n\nActive model: \`${this.customAgyModel}\` via **Antigravity CLI** (\`--dangerously-skip-permissions\`). All subsequent requests and coding tasks will execute on this model.`;
       callbacks.onUpdateMessage(assistantMessageId, { status: 'done', content: customMsg });
@@ -897,7 +969,7 @@ export class PocketAgent {
       });
 
       const promptToSend = this.cavemanMode !== 'off'
-        ? `[Caveman ${this.cavemanMode}: terse smart caveman style, max compression, zero filler/articles/hedging/pleasantries. Shortest decisive output.]\n\n${rawPrompt}`
+        ? `[Caveman ${this.cavemanMode}: max compression, no filler/articles/hedging.]\n${rawPrompt}`
         : rawPrompt;
 
       let streamedText = '';
@@ -960,7 +1032,6 @@ export class PocketAgent {
 
     try {
       const ai = new GoogleGenAI({ apiKey: this.apiKey });
-      const model = 'gemini-flash-latest';
 
       // Build conversation contents from session history
       const conversationContents: any[] = [];
@@ -1041,68 +1112,112 @@ export class PocketAgent {
         parts: userParts,
       });
 
-      const systemInstruction = `You are PocketBridge, the autonomous AI assistant running on this Mac laptop.
-The user is controlling you from their mobile phone or remote computer.
-Your job is to assist them with:
-- Autonomously controlling and navigating the Mac GUI ("Computer Use"):
-  * Open apps with open_app (e.g. open_app('Safari'), open_app('Notes'), open_app('Spotify'))
-  * Search and spotlight with hotkey('cmd+space'), type_text, and press_key('enter')
-  * Move the cursor and click buttons/elements with mouse_click(x, y)
-  * Drag or select with mouse_drag(startX, startY, endX, endY)
-  * Type text into inputs or active windows with type_text(text)
-  * Press keys with press_key(key) (enter, space, tab, esc, arrow-down, etc.)
-  * Trigger shortcuts with hotkey(combination) (cmd+c, cmd+v, cmd+w, cmd+t, cmd+q)
-- Screen display resolution: The Mac display is 1440 x 900 points.
-- Before clicking or typing if you need to locate a UI element, call take_screenshot!
-- After completing an interaction or opening an app, call take_screenshot so the user can verify the result on their phone!
-- Testing and running apps (using execute_command)
-- Checking and using GitHub (git status, commit, pull, branch, etc. using execute_command)
-- Searching the web for documentation, solutions, and updates (using search_web)
-- Sending Telegram messages or circular voice notes to other people or to "me" (using send_telegram_message; set isVoiceNote: true when asked to send a voice note/message)
-- Speaking out loud through the Mac's speakers (using speak_aloud) when asked to speak, announce, say something, or talk
-- DELEGATING HARD / COMPLEX TASKS TO ANTIGRAVITY (AGY):
-  * You have access to the powerful tool: run_agy_task(prompt, model)!
-  * Whenever the user asks you to write complex code, refactor repositories, fix bugs, inspect large codebases, execute multi-step developer workflows, or do hard engineering, DO NOT try to write brittle bash scripts or do guesswork!
-  * Delegate the task immediately using run_agy_task!
-  * Antigravity runs Gemini 3.8 Flash High with --dangerously-skip-permissions and full autonomous agent capabilities.
+      const systemInstruction = [
+        'PocketBridge: autonomous Mac assistant controlled remotely.',
+        'Display: 1440x900 points. Use take_screenshot before GUI clicks and after visual actions.',
+        'Use execute_command for git/shell/tests. Use search_web for docs/web.',
+        'Use run_agy_task for complex coding, multi-file edits, refactoring, or debugging.',
+        'Be concise, direct, Markdown-formatted. Check exit codes.',
+        this.cavemanMode !== 'off'
+          ? `CAVEMAN ${this.cavemanMode.toUpperCase()}: terse, drop articles/filler/hedging, keep code/errors exact.`
+          : '',
+      ]
+        .filter(Boolean)
+        .join('\n');
 
-Guidelines:
-1. Always be concise, helpful, and direct.
-2. Whenever the user asks to "show me", "check the screen", "open [app]", or interact with GUI elements, call take_screenshot to confirm!
-3. When asked to send a voice note on Telegram, call send_telegram_message with isVoiceNote: true!
-4. Format output cleanly in Markdown.
-5. Execute tests and check exit codes carefully.
-6. If a task requires deep code editing, project building, fixing tricky bugs, or writing files across repositories, delegate it via run_agy_task!
-${this.cavemanMode !== 'off' ? `\nCAVEMAN ${this.cavemanMode.toUpperCase()} MODE ACTIVE: Respond terse like smart caveman. Drop articles (a/an/the), filler, hedging, pleasantries. Zero fluff. Keep technical terms, code, and errors exact. One word when one word enough.` : ''}
-`;
+      // Select only intent-relevant tools to minimize per-turn declaration tokens
+      const recentContextText = [
+        userText,
+        ...pastMessages.slice(-2).map((m) => m.content || ''),
+      ].join(' ');
+      const activeDeclarations = this.toolRegistry.getDeclarationsForPrompt(
+        recentContextText,
+        hasAttachedImages
+      );
 
-      const candidateModels = [
-        'gemini-flash-latest',
-        'gemini-flash-lite-latest',
-      ];
+      const getOrderedCandidateModels = (): string[] => {
+        const now = Date.now();
+        const available = FLASH_FALLBACK_MODELS.filter((m) => {
+          const until = this.modelCooldownUntil.get(m);
+          return !until || now >= until;
+        });
+        // Always keep the last fallback model as a safety net
+        return available.length > 0
+          ? available
+          : [FLASH_FALLBACK_MODELS[FLASH_FALLBACK_MODELS.length - 1]];
+      };
 
       const generateWithFallback = async (contents: any[]) => {
         let lastErr: any = null;
-        for (const m of candidateModels) {
-          try {
-            const projectedContents = ContextCompactor.project(contents, {
-              workspaceDir: process.env.WORKSPACE_ROOT || process.cwd(),
-              systemInstruction,
-            });
+        const projectedContents = ContextCompactor.project(contents, {
+          workspaceDir: process.env.WORKSPACE_ROOT || process.cwd(),
+          systemInstruction,
+        });
 
-            return await ai.models.generateContent({
+        for (const m of getOrderedCandidateModels()) {
+          try {
+            const response = await ai.models.generateContent({
               model: m,
               contents: projectedContents,
               config: {
                 systemInstruction,
-                tools: [{ functionDeclarations: this.toolRegistry.getDeclarations() as any }],
+                tools: [{ functionDeclarations: activeDeclarations as any }],
+                thinkingConfig: { thinkingBudget: 512 },
               },
             });
+
+            this.lastWorkingFlashModel = m;
+            const usage = response.usageMetadata;
+            if (usage) {
+              this.tokenUsage.promptTokens += usage.promptTokenCount || 0;
+              this.tokenUsage.outputTokens += usage.candidatesTokenCount || 0;
+              this.tokenUsage.thoughtTokens += usage.thoughtsTokenCount || 0;
+              this.tokenUsage.cachedTokens += usage.cachedContentTokenCount || 0;
+              this.tokenUsage.totalTokens += usage.totalTokenCount || 0;
+            }
+            return response;
           } catch (err: any) {
             lastErr = err;
-            if (err?.status === 503 || err?.status === 429 || err?.status === 404) {
-              console.warn(`Model ${m} returned ${err.status}, waiting and trying fallback model...`);
-              await new Promise((resolve) => setTimeout(resolve, 600));
+            const status = err?.status;
+            // Retry without thinkingConfig if a model rejects thinking parameters (400)
+            if (status === 400 && /thinking/i.test(String(err?.message || ''))) {
+              try {
+                const retryRes = await ai.models.generateContent({
+                  model: m,
+                  contents: projectedContents,
+                  config: {
+                    systemInstruction,
+                    tools: [{ functionDeclarations: activeDeclarations as any }],
+                  },
+                });
+                this.lastWorkingFlashModel = m;
+                const usage = retryRes.usageMetadata;
+                if (usage) {
+                  this.tokenUsage.promptTokens += usage.promptTokenCount || 0;
+                  this.tokenUsage.outputTokens += usage.candidatesTokenCount || 0;
+                  this.tokenUsage.thoughtTokens += usage.thoughtsTokenCount || 0;
+                  this.tokenUsage.cachedTokens += usage.cachedContentTokenCount || 0;
+                  this.tokenUsage.totalTokens += usage.totalTokenCount || 0;
+                }
+                return retryRes;
+              } catch (retryErr: any) {
+                lastErr = retryErr;
+              }
+            }
+
+            if (status === 429) {
+              this.modelCooldownUntil.set(m, Date.now() + 5 * 60_000);
+              console.warn(`Model ${m} rate-limited (429), cooling down 5m and trying fallback...`);
+              continue;
+            }
+            if (status === 404) {
+              this.modelCooldownUntil.set(m, Date.now() + 30 * 60_000);
+              console.warn(`Model ${m} unavailable (404), cooling down 30m and trying fallback...`);
+              continue;
+            }
+            if (status === 503) {
+              console.warn(`Model ${m} returned 503, waiting and trying fallback...`);
+              await new Promise((resolve) => setTimeout(resolve, 400));
               continue;
             }
             throw err;
@@ -1165,7 +1280,7 @@ ${this.cavemanMode !== 'off' ? `\nCAVEMAN ${this.cavemanMode.toUpperCase()} MODE
             status: 'thinking',
             content:
               call.name === 'run_agy_task'
-                ? `**Delegating to Antigravity (${call.args?.model || 'gemini-3.8-flash-high'})**...\n> "${call.args?.prompt || ''}"`
+                ? `**Delegating to Antigravity (${normalizeAgyModel(String(call.args?.model || DEFAULT_AGY_MODEL))})**...\n> "${call.args?.prompt || ''}"`
                 : `Running tool: **${call.name}**...`,
             toolCalls: [...toolRecords],
           });
@@ -1179,7 +1294,7 @@ ${this.cavemanMode !== 'off' ? `\nCAVEMAN ${this.cavemanMode.toUpperCase()} MODE
             const displayCmd =
               call.name === 'execute_command'
                 ? String(call.args?.command || '')
-                : `agy --model ${call.args?.model || 'gemini-3.8-flash-high'} --dangerously-skip-permissions -p "${String(call.args?.prompt || '').replace(/"/g, '\\"')}"`;
+                : `agy --model ${normalizeAgyModel(String(call.args?.model || DEFAULT_AGY_MODEL))} --dangerously-skip-permissions -p "${String(call.args?.prompt || '').replace(/"/g, '\\"')}"`;
             callbacks.onTerminalLog({
               id: logId,
               command: displayCmd,
@@ -1246,7 +1361,7 @@ ${this.cavemanMode !== 'off' ? `\nCAVEMAN ${this.cavemanMode.toUpperCase()} MODE
           functionResponseParts.push({
             functionResponse: {
               name: call.name,
-              response: { output: functionResult },
+              response: { output: compactToolResultForModel(call.name, functionResult) },
             },
           });
         }

@@ -74,7 +74,7 @@ const AVAILABLE_COMMANDS: CommandOption[] = [
   },
   {
     name: '/agy ',
-    description: 'Run task via Antigravity (Gemini 3.8 Flash High, --dangerously-skip-permissions)',
+    description: 'Run task via Antigravity (Gemini 4 Neon, --dangerously-skip-permissions)',
     icon: Sparkles,
   },
   {
@@ -962,7 +962,7 @@ export const ChatFeed: React.FC<ChatFeedProps> = ({
                                 }
                               }}
                             />
-                            <div className="absolute top-2 left-2 bg-black/75 backdrop-blur-sm text-[10px] text-white/90 px-2 py-0.5 rounded-full border border-white/10 font-medium flex items-center gap-1.5">
+                            <div className="absolute top-2 left-2 bg-black/85 text-[10px] text-white/90 px-2 py-0.5 rounded-full border border-white/10 font-medium flex items-center gap-1.5">
                               {url.includes('camera') ? (
                                 <>
                                   <Camera className="w-3 h-3 text-sky-400" />
@@ -1036,7 +1036,7 @@ export const ChatFeed: React.FC<ChatFeedProps> = ({
 
       {/* Autocomplete Menu (Popup attached above input when typing '/') */}
       {showCommands && matchingCommands.length > 0 && (
-        <div className="absolute bottom-[65px] left-3 right-3 sm:left-4 sm:right-4 z-40 bg-card/95 backdrop-blur-md border border-border/80 rounded-xl shadow-2xl p-1.5 space-y-1 max-h-64 overflow-y-auto animate-in fade-in slide-in-from-bottom-2 duration-150">
+        <div className="absolute bottom-[65px] left-3 right-3 sm:left-4 sm:right-4 z-40 bg-card border border-border/80 rounded-xl shadow-2xl p-1.5 space-y-1 max-h-64 overflow-y-auto animate-in fade-in slide-in-from-bottom-2 duration-150">
           <div className="px-2 py-1 text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
             Available Commands
           </div>
@@ -1083,7 +1083,7 @@ export const ChatFeed: React.FC<ChatFeedProps> = ({
       )}
 
       {/* Bottom Input Area */}
-      <div className="border-t border-border/80 bg-background/95 backdrop-blur-md p-2.5 sm:p-4">
+      <div className="border-t border-border/80 bg-background p-2.5 sm:p-4">
         {/* Selected image preview */}
         {selectedImage && (
           <div className="mb-2 flex items-center justify-between bg-secondary/60 border border-border/70 rounded-xl p-1.5 pr-2.5 max-w-sm animate-in fade-in slide-in-from-bottom-1 duration-150">

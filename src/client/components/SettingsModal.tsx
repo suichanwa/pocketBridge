@@ -27,6 +27,7 @@ import {
   BellOff,
 } from 'lucide-react';
 import type { SystemStatus, ConfigSettings } from '../../shared/types.js';
+import { DEFAULT_AGY_MODEL, PRO_AGY_MODELS, getModelLabel } from '../../shared/models.js';
 
 interface SettingsModalProps {
   open: boolean;
@@ -43,6 +44,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 }) => {
   const [geminiKey, setGeminiKey] = useState('');
   const [modelTier, setModelTier] = useState<'flash' | 'pro'>(status?.modelTier || 'pro');
+  const [activeModel, setActiveModel] = useState<string>(status?.activeModel || DEFAULT_AGY_MODEL);
   const [accessPin, setAccessPin] = useState(localStorage.getItem('pb_pin') || '');
   const [tgId, setTgId] = useState('');
   const [tgHash, setTgHash] = useState('');
@@ -60,6 +62,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       if (status?.modelTier) {
         setModelTier(status.modelTier);
       }
+      if (status?.activeModel && status.modelTier === 'pro') {
+        setActiveModel(status.activeModel);
+      }
       if (status?.telegramNotifyOnComplete !== undefined) {
         setTelegramNotify(status.telegramNotifyOnComplete);
       }
@@ -67,7 +72,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         setNotifPermission(Notification.permission);
       }
     }
-  }, [open, status?.modelTier, status?.telegramNotifyOnComplete]);
+  }, [open, status?.modelTier, status?.activeModel, status?.telegramNotifyOnComplete]);
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
@@ -80,6 +85,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     onSaveSettings({
       geminiApiKey: geminiKey || undefined,
       modelTier,
+      activeModel: modelTier === 'pro' ? activeModel : undefined,
       accessPin: accessPin || undefined,
       telegramApiId: tgId || undefined,
       telegramApiHash: tgHash || undefined,
@@ -213,7 +219,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 AI Model Tier
               </span>
               <Badge variant="outline" className="text-[10px] py-0 px-1.5 font-normal">
-                {modelTier === 'pro' ? 'Gemini 3.8 Flash High (AGY)' : 'Gemini Flash'}
+                {modelTier === 'pro' ? `${getModelLabel(activeModel)} (AGY)` : 'Gemini 4 Flash API'}
               </Badge>
             </label>
             <div className="grid grid-cols-2 gap-2">
@@ -231,7 +237,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   Pro (Default)
                 </span>
                 <span className="text-[10px] text-muted-foreground block mt-0.5 leading-snug">
-                  {status?.activeModel || 'Gemini 3.8 Flash High'} via Antigravity (--dangerously-skip-permissions)
+                  {getModelLabel(activeModel)} via Antigravity CLI
                 </span>
               </button>
 
@@ -249,10 +255,29 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   Flash
                 </span>
                 <span className="text-[10px] text-muted-foreground block mt-0.5 leading-snug">
-                  Lightweight Gemini Flash for basic Mac control
+                  Gemini 4 API with intent tool filtering & fallback
                 </span>
               </button>
             </div>
+            {modelTier === 'pro' && (
+              <div className="pt-1">
+                <select
+                  value={activeModel}
+                  onChange={(e) => setActiveModel(e.target.value)}
+                  className="w-full h-9 rounded-md border border-border/70 bg-secondary/50 px-2.5 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-violet-500"
+                  aria-label="Pro AGY Model"
+                >
+                  {PRO_AGY_MODELS.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.label} — {m.note}
+                    </option>
+                  ))}
+                  {!PRO_AGY_MODELS.some((m) => m.id === activeModel) && (
+                    <option value={activeModel}>{activeModel} (Custom)</option>
+                  )}
+                </select>
+              </div>
+            )}
           </div>
 
           {/* Access PIN */}

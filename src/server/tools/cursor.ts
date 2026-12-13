@@ -240,16 +240,15 @@ export const mouseClickTool: AgentTool<
   { x: number; y: number; button: string }
 > = {
   name: 'mouse_click',
-  description:
-    'Clicks the mouse at specific screen coordinates (x, y). The main MacBook display resolution is 1440 x 900 points.',
+  description: 'Click at logical screen point (x, y) on 1440x900 display.',
   category: 'gui',
   parameters: {
     type: Type.OBJECT,
     properties: {
-      x: { type: Type.NUMBER, description: 'Horizontal coordinate in points (0 to 1440)' },
-      y: { type: Type.NUMBER, description: 'Vertical coordinate in points (0 to 900)' },
-      button: { type: Type.STRING, enum: ['left', 'right'], description: 'Mouse button to click (default left)' },
-      doubleClick: { type: Type.BOOLEAN, description: 'Set true to double-click' },
+      x: { type: Type.NUMBER, description: 'X (0-1440)' },
+      y: { type: Type.NUMBER, description: 'Y (0-900)' },
+      button: { type: Type.STRING, enum: ['left', 'right'], description: 'Button (default left)' },
+      doubleClick: { type: Type.BOOLEAN, description: 'Double-click' },
     },
     required: ['x', 'y'],
   },
@@ -264,13 +263,13 @@ export const mouseClickTool: AgentTool<
 
 export const mouseMoveTool: AgentTool<{ x: number; y: number }, { x: number; y: number }> = {
   name: 'mouse_move',
-  description: 'Moves the mouse cursor to specific coordinates (x, y) without clicking.',
+  description: 'Move cursor to (x, y) without clicking.',
   category: 'gui',
   parameters: {
     type: Type.OBJECT,
     properties: {
-      x: { type: Type.NUMBER, description: 'Horizontal coordinate in points (0 to 1440)' },
-      y: { type: Type.NUMBER, description: 'Vertical coordinate in points (0 to 900)' },
+      x: { type: Type.NUMBER, description: 'X (0-1440)' },
+      y: { type: Type.NUMBER, description: 'Y (0-900)' },
     },
     required: ['x', 'y'],
   },
@@ -286,15 +285,15 @@ export const mouseDragTool: AgentTool<
   { startX: number; startY: number; endX: number; endY: number }
 > = {
   name: 'mouse_drag',
-  description: 'Clicks and drags the mouse from (startX, startY) to (endX, endY).',
+  description: 'Drag from (startX, startY) to (endX, endY).',
   category: 'gui',
   parameters: {
     type: Type.OBJECT,
     properties: {
-      startX: { type: Type.NUMBER, description: 'Start X coordinate in points' },
-      startY: { type: Type.NUMBER, description: 'Start Y coordinate in points' },
-      endX: { type: Type.NUMBER, description: 'End X coordinate in points' },
-      endY: { type: Type.NUMBER, description: 'End Y coordinate in points' },
+      startX: { type: Type.NUMBER, description: 'Start X' },
+      startY: { type: Type.NUMBER, description: 'Start Y' },
+      endX: { type: Type.NUMBER, description: 'End X' },
+      endY: { type: Type.NUMBER, description: 'End Y' },
     },
     required: ['startX', 'startY', 'endX', 'endY'],
   },
@@ -309,12 +308,12 @@ export const mouseDragTool: AgentTool<
 
 export const typeTextTool: AgentTool<{ text: string }, { text: string }> = {
   name: 'type_text',
-  description: 'Types text into the currently active/focused window, app, or input field on the Mac.',
+  description: 'Type text into the focused window.',
   category: 'gui',
   parameters: {
     type: Type.OBJECT,
     properties: {
-      text: { type: Type.STRING, description: 'The text string to type' },
+      text: { type: Type.STRING, description: 'Text to type' },
     },
     required: ['text'],
   },
@@ -326,13 +325,12 @@ export const typeTextTool: AgentTool<{ text: string }, { text: string }> = {
 
 export const pressKeyTool: AgentTool<{ key: string }, { key: string }> = {
   name: 'press_key',
-  description:
-    'Presses a special keyboard key like enter, return, tab, esc, space, delete, arrow-down, arrow-up, arrow-left, arrow-right.',
+  description: 'Press a special key (enter, tab, esc, space, delete, arrow-up/down/left/right).',
   category: 'gui',
   parameters: {
     type: Type.OBJECT,
     properties: {
-      key: { type: Type.STRING, description: 'Key name (e.g. enter, esc, space, tab, delete, arrow-down)' },
+      key: { type: Type.STRING, description: 'Key name' },
     },
     required: ['key'],
   },
@@ -344,15 +342,14 @@ export const pressKeyTool: AgentTool<{ key: string }, { key: string }> = {
 
 export const hotkeyTool: AgentTool<{ combination: string }, { combination: string }> = {
   name: 'hotkey',
-  description:
-    'Triggers a keyboard shortcut combination on macOS (e.g. "cmd+space" for Spotlight, "cmd+c" to copy, "cmd+v" to paste, "cmd+w" to close window/tab, "cmd+t" for new tab, "cmd+q" to quit).',
+  description: 'Trigger macOS shortcut (e.g. cmd+space, cmd+c, cmd+v, cmd+w, cmd+t, cmd+q).',
   category: 'gui',
   parameters: {
     type: Type.OBJECT,
     properties: {
       combination: {
         type: Type.STRING,
-        description: 'Shortcut combination like "cmd+space", "cmd+c", "cmd+v", "cmd+w"',
+        description: 'Shortcut combo',
       },
     },
     required: ['combination'],
@@ -365,13 +362,12 @@ export const hotkeyTool: AgentTool<{ combination: string }, { combination: strin
 
 export const openAppTool: AgentTool<{ appName: string }, { appName: string; success: boolean }> = {
   name: 'open_app',
-  description:
-    'Opens or switches to any macOS application by name (e.g. "Safari", "Notes", "Spotify", "Terminal", "Google Chrome", "Calculator", "System Settings").',
+  description: 'Open or focus a macOS app by name (e.g. Safari, Notes, Terminal).',
   category: 'gui',
   parameters: {
     type: Type.OBJECT,
     properties: {
-      appName: { type: Type.STRING, description: 'Name of the macOS application to open' },
+      appName: { type: Type.STRING, description: 'App name' },
     },
     required: ['appName'],
   },
